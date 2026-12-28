@@ -3,6 +3,7 @@
 import argparse, datetime as dt, json, os, sys, pathlib, queue, secrets, shutil, sqlite3, subprocess, threading, time, urllib.parse, webbrowser, shlex, collections, hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from radar import record_and_predict
+from ghostpro import Studio
 ROOT=pathlib.Path(__file__).resolve().parent
 PORT=8765
 CSRF=secrets.token_urlsafe(32)
@@ -12,6 +13,7 @@ def platform_state_dir():
     if sys.platform=="darwin":return pathlib.Path.home()/"Library/Application Support/GhostFlow"
     return pathlib.Path.home()/".local/share/codex-usage-studio"
 STATE_DIR=pathlib.Path(os.environ.get("STUDIO_STATE_DIR",platform_state_dir()))
+GHOSTPRO=Studio(STATE_DIR)
 def codex_executable():
     found=shutil.which("codex.exe") if os.name=="nt" else None
     found=found or shutil.which("codex")
@@ -344,19 +346,22 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:return self.json({"error":"Impossible de lire Codex. Vérifie la connexion officielle."},503)
         if path=="/api/session":return self.json({"csrf":CSRF})
         if path=="/health":return self.json({"app":"Codex Usage Studio"})
-        assets={"/":"index.html","/style.css":"style.css","/app.js":"app.js","/icon.svg":"icon.svg"}
+        assets={"/":"index.html","/style.css":"style.css","/app.js":"app.js","/ghostpro.js":"ghostpro.js","/icon.svg":"icon.svg"}
         if path not in assets:return self.json({"error":"Absent."},404)
         file=ROOT/"web"/assets[path];ct={".html":"text/html; charset=utf-8",".css":"text/css; charset=utf-8",".js":"text/javascript; charset=utf-8",".svg":"image/svg+xml"}[file.suffix]
         return self.send_bytes(file.read_bytes(),ct)
     def do_POST(self):
         origins={f"http://127.0.0.1:{self.server.server_port}",f"http://localhost:{self.server.server_port}"}
         if not self.good_host() or self.headers.get("Origin") not in origins or not secrets.compare_digest(self.headers.get("X-CSRF-Token",""),CSRF):return self.json({"error":"Requête refusée."},403)
-        if self.path not in {"/api/signin","/api/switch","/api/profile_create","/api/profile_select"}:return self.json({"error":"Absent."},404)
+        if self.path not in {"/api/signin","/api/switch","/api/profile_create","/api/profile_select","/api/ghostpro"}:return self.json({"error":"Absent."},404)
         try:
             length=int(self.headers.get("Content-Length","0"))
-            if not 0<length<=MAX_BODY:raise ValueError()
+            if not 0<length<=(65536 if self.path=="/api/ghostpro" else MAX_BODY):raise ValueError()
             payload=json.loads(self.rfile.read(length))
             if not isinstance(payload,dict):raise ValueError()
+            if self.path=="/api/ghostpro":
+                try:return self.json(GHOSTPRO.action(payload))
+                except ValueError as e:return self.json({"error":str(e)},400)
             return self.json(action(self.path.split("/")[-1],payload))
         except (RpcError,OSError,ValueError) as e:return self.json({"error":str(e) if isinstance(e,RpcError) else "Action indisponible."},400)
 
