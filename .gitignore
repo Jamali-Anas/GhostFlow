@@ -1,0 +1,14 @@
+*.log
+*.sqlite*
+*.db
+*.tmp
+*.pyc
+__pycache__/
+.venv/
+build/
+dist/
+protocol/
+auth.json
+profiles.json
+quota-radar.sqlite
+.env
