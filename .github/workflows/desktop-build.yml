@@ -29,8 +29,9 @@ jobs:
         with:
           python-version: '3.12'
       - run: python portable.py --self-test
-      - run: tar -czf GhostFlow-Linux-source.tar.gz app.py radar.py desktop.py portable.py web install-linux.sh README.md
+      - run: tar -czf GhostFlow-Linux-source.tar.gz app.py radar.py ghostpro.py desktop.py portable.py web install-linux.sh README.md
       - uses: actions/upload-artifact@v4
         with:
           name: GhostFlow-Linux
           path: GhostFlow-Linux-source.tar.gz
+
