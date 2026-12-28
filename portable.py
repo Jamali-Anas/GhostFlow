@@ -23,9 +23,36 @@ def self_test():
             with urllib.request.urlopen(base+"/health",timeout=4) as response:assert json.load(response)["app"]=="Codex Usage Studio"
             with urllib.request.urlopen(base+"/",timeout=4) as response:
                 html=response.read().decode()
-                assert all(x in html for x in ("GhostFlow","promptStudio","taskReport","radar","detective","hourly","quickProfile","forecast"))
+                assert all(x in html for x in ("GhostFlow","promptStudio","taskReport","radar","detective","hourly","quickProfile","forecast","ghostPro","gpScan"))
                 assert "frame-ancestors 'none'" in response.headers["Content-Security-Policy"]
             with urllib.request.urlopen(base+"/app.js",timeout=4) as r:assert b"PromptStudio" in r.read()
+            with urllib.request.urlopen(base+"/ghostpro.js",timeout=4) as r:assert b"task_prompt" in r.read()
+            with urllib.request.urlopen(base+"/api/session",timeout=4) as r: csrf=json.load(r)["csrf"]
+            def pro(action,**kwargs):
+                req=urllib.request.Request(base+"/api/ghostpro",method="POST",data=json.dumps({"action":action,**kwargs}).encode(),headers={"Origin":base,"X-CSRF-Token":csrf,"Content-Type":"application/json"})
+                with urllib.request.urlopen(req,timeout=4) as r:return json.load(r)
+            with tempfile.TemporaryDirectory(prefix="ghostflow-pro-test-",dir=Path.home()) as project:
+                Path(project,"sample.py").write_text("def broken(:\n",encoding="utf-8")
+                Path(project,"sample.json").write_text("{",encoding="utf-8")
+                a=pro("create",name="Synthetic",path=project)["projects"][0]
+                pid=a["id"]
+                assert pro("list")["projects"][0]["id"]==pid
+                m=pro("memory",project=pid,memory="Python\nPython\nTests")
+                assert m["data"]["projects"][0]["memory"]=="Python\nTests"
+                assert m["savedEstimate"]>0
+                a=pro("task_create",project=pid,title="Review",goal="Find syntax errors",role="reviewer",budget=1000,baseline=200,complexity="simple")["projects"][0]
+                tid=a["tasks"][0]["id"]
+                q=pro("task_prompt",project=pid,task=tid); assert q["effort"]=="low" and q["estimate"]>0 and q["savingsEstimate"] is not None
+                pro("task_start",project=pid,task=tid)
+                t=pro("task_finish",project=pid,task=tid,used=20,usageSource="estimate",result="Synthetic result")["projects"][0]["tasks"][0]
+                assert t["state"]=="done" and t["used"]==20
+                review=pro("review",project=pid)["projects"][0]["review"]
+                assert review["files"]==2 and any(x["check"]=="Syntaxe Python" for x in review["findings"])
+                assert any(x["check"]=="JSON invalide" for x in review["findings"])
+                try:pro("memory",project=pid,memory="password=syntheticSecret123456")
+                except urllib.error.HTTPError as e:assert e.code==400
+                else:raise AssertionError("Secret filter failed")
+                assert pro("delete",project=pid)["projects"]==[]
             try:
                 urllib.request.urlopen(urllib.request.Request(base+"/api/profile_create",method="POST",data=b'{"label":"forbidden"}'),timeout=4)
                 raise AssertionError("CSRF protection failed")
